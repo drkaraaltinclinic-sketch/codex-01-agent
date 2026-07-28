@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CODEX-01 · Strategy Librarian</title>
+<style>
+:root{--bg:#0b0e14;--panel:#121722;--line:#1e2636;--text:#d6dce8;--dim:#7d8aa0;--green:#3ecf8e;--amber:#e8b339;--red:#e05252;--blue:#4a90d9;--purple:#9b6dd7}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:14px/1.5 'SF Mono',Menlo,Consolas,monospace;padding:18px;max-width:1200px;margin:0 auto}
+h1{font-size:19px;letter-spacing:.5px}
+.sub{color:var(--dim);font-size:12px;margin:4px 0 16px}
+.bar{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+.pill{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:4px 12px;font-size:12px;color:var(--dim)}
+.pill b{color:var(--text)}
+.grid{display:grid;grid-template-columns:380px 1fr;gap:16px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.panel h2{font-size:13px;color:var(--dim);text-transform:uppercase;letter-spacing:1px;margin-bottom:12px}
+label{display:block;font-size:11px;color:var(--dim);margin:10px 0 4px}
+input,select,textarea{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:6px;color:var(--text);padding:8px;font:inherit}
+textarea{min-height:180px;resize:vertical;font-size:12px}
+button{background:var(--blue);border:0;border-radius:6px;color:#fff;padding:9px 16px;font:inherit;cursor:pointer;margin-top:12px}
+button:hover{filter:brightness(1.15)}
+button.small{padding:3px 10px;font-size:11px;margin:0}
+button.ghost{background:transparent;border:1px solid var(--line);color:var(--dim)}
+button.danger{background:transparent;border:1px solid rgba(224,82,82,.4);color:var(--red)}
+.card{border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:12px;background:var(--bg)}
+.card-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.badge{font-size:10px;padding:2px 8px;border-radius:10px;border:1px solid}
+.b-type{color:var(--purple);border-color:rgba(155,109,215,.4)}
+.b-plat{color:var(--blue);border-color:rgba(74,144,217,.4)}
+.b-ok{color:var(--green);border-color:rgba(62,207,142,.4)}
+.b-wait{color:var(--amber);border-color:rgba(232,179,57,.4)}
+.b-flag{color:var(--red);border-color:rgba(224,82,82,.4)}
+.cname{font-weight:700}
+.krow{margin:4px 0;font-size:12px}
+.k{color:var(--dim)}
+.flags{color:var(--red);font-size:12px;margin-top:6px}
+.empty{color:var(--dim);text-align:center;padding:30px 10px}
+.actions{display:flex;gap:8px;margin-top:8px}
+#msg{font-size:12px;margin-top:8px;color:var(--amber);min-height:16px}
+details summary{cursor:pointer;color:var(--dim);font-size:11px;margin-top:6px}
+pre{white-space:pre-wrap;font-size:11px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px;margin-top:6px;max-height:260px;overflow:auto}
+</style>
+</head>
+<body>
+<h1>📚 CODEX-01 · The Strategy Librarian</h1>
+<div class="sub">ingest → archive (permanent) → distill → serve · the librarian never executes</div>
+<div class="bar">
+  <span class="pill">STATUS <b id="st">…</b></span>
+  <span class="pill">STRATEGIES <b id="count">0</b></span>
+  <span class="pill">DISTILLED <b id="dcount">0</b></span>
+  <span class="pill">VAULT <b id="vault">…</b></span>
+</div>
+<div class="grid">
+  <div class="panel">
+    <h2>Add a strategy</h2>
+    <label>Name (optional — the librarian will name it if blank)</label>
+    <input id="f-name" placeholder="e.g. RSI-2 Mean Reversion">
+    <label>Platform</label>
+    <select id="f-platform">
+      <option value="TRADINGVIEW">TradingView (Pine Script)</option>
+      <option value="QUANTCONNECT">QuantConnect (Python / C#)</option>
+      <option value="PROSE">Prose / description</option>
+      <option value="OTHER">Other</option>
+    </select>
+    <label>Source — paste the full script or description</label>
+    <textarea id="f-source" placeholder="Paste Pine Script, LEAN Python/C#, or a written playbook here…"></textarea>
+    <label>Your notes (optional — why this one caught your eye)</label>
+    <input id="f-notes" placeholder="e.g. top TradingView editors' pick, claims 60% WR on 4h BTC">
+    <button onclick="submitStrategy()">Archive &amp; distill</button>
+    <div id="msg"></div>
+  </div>
+  <div class="panel">
+    <h2>The library</h2>
+    <div id="list"><div class="empty">📖 The shelves are empty.<br>Paste your first strategy on the left — it is archived verbatim forever,<br>then distilled into an honest card: logic, params, regimes, red flags.</div></div>
+  </div>
+</div>
+<script>
+let lib=[];
+async function refresh(){
+  try{
+    const h=await (await fetch('/health')).json();
+    document.getElementById('st').textContent=h.status;
+    document.getElementById('vault').textContent=h.volume?'VOLUME ✓':'EPHEMERAL ⚠';
+    const d=await (await fetch('/codex')).json();
+    lib=d.strategies||[];render();
+  }catch(e){document.getElementById('st').textContent='UNREACHABLE';}
+}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function render(){
+  document.getElementById('count').textContent=lib.length;
+  document.getElementById('dcount').textContent=lib.filter(s=>s.normalized).length;
+  const el=document.getElementById('list');
+  if(!lib.length){return;}
+  el.innerHTML='';
+  lib.forEach(s=>{
+    const c=s.card||{};
+    const div=document.createElement('div');div.className='card';
+    div.innerHTML=`
+      <div class="card-top">
+        <span class="cname">#${s.id} ${esc(s.name||'(unnamed)')}</span>
+        <span class="badge b-plat">${esc(s.platform)}</span>
+        ${c.type?`<span class="badge b-type">${esc(c.type)}</span>`:''}
+        ${s.normalized?`<span class="badge b-ok">DISTILLED</span>`:`<span class="badge b-wait">${esc(s.normNote||'RAW')}</span>`}
+        ${(c.redFlags&&c.redFlags.length)?`<span class="badge b-flag">⚠ ${c.redFlags.length} RED FLAG${c.redFlags.length>1?'S':''}</span>`:''}
+      </div>
+      ${c.summary?`<div class="krow">${esc(c.summary)}</div>`:''}
+      ${c.entryLogic?`<div class="krow"><span class="k">entry:</span> ${esc(c.entryLogic)}</div>`:''}
+      ${c.exitLogic?`<div class="krow"><span class="k">exit:</span> ${esc(c.exitLogic)}</div>`:''}
+      ${c.regimeSuitability?`<div class="krow"><span class="k">regimes:</span> ${esc(c.regimeSuitability)}</div>`:''}
+      ${c.feeViability?`<div class="krow"><span class="k">fee check:</span> ${esc(c.feeViability)}</div>`:''}
+      ${c.networkTranslation?`<div class="krow"><span class="k">as network signals:</span> ${esc(c.networkTranslation)}</div>`:''}
+      ${(c.redFlags&&c.redFlags.length)?`<div class="flags">⚠ ${c.redFlags.map(esc).join(' · ')}</div>`:''}
+      <details><summary>raw source (${s.sourceChars} chars) · notes · params</summary>
+        ${s.notes?`<div class="krow"><span class="k">notes:</span> ${esc(s.notes)}</div>`:''}
+        ${(c.params&&c.params.length)?`<div class="krow"><span class="k">params:</span> ${c.params.map(p=>esc(p.name)+'='+esc(p.value)).join(', ')}</div>`:''}
+        <pre id="src-${s.id}">loading…</pre>
+      </details>
+      <div class="actions">
+        ${!s.normalized?`<button class="small ghost" onclick="redistill(${s.id})">retry distill</button>`:''}
+        <button class="small danger" onclick="removeStrategy(${s.id},'${esc(s.name||'unnamed')}')">remove</button>
+      </div>`;
+    div.querySelector('details').addEventListener('toggle',async ev=>{
+      if(ev.target.open){try{const f=await (await fetch('/codex/'+s.id)).json();document.getElementById('src-'+s.id).textContent=f.source||'';}catch(e){}}
+    });
+    el.appendChild(div);
+  });
+}
+async function submitStrategy(){
+  const msg=document.getElementById('msg');
+  const body={name:document.getElementById('f-name').value,platform:document.getElementById('f-platform').value,
+    source:document.getElementById('f-source').value,notes:document.getElementById('f-notes').value};
+  if(!body.source||body.source.trim().length<20){msg.textContent='⚠ paste the strategy source first (min 20 chars)';return;}
+  msg.textContent='archiving…';
+  try{
+    const r=await fetch('/strategy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const j=await r.json();
+    if(!r.ok)throw new Error(j.error||r.status);
+    msg.textContent=`✓ archived as #${j.id} — distilling now (card appears in ~30s)`;
+    document.getElementById('f-source').value='';document.getElementById('f-name').value='';document.getElementById('f-notes').value='';
+    refresh();setTimeout(refresh,15000);setTimeout(refresh,35000);
+  }catch(e){msg.textContent='⚠ failed: '+e.message;}
+}
+async function redistill(id){await fetch('/strategy/'+id+'/redistill',{method:'POST'}).catch(()=>{});setTimeout(refresh,2000);setTimeout(refresh,30000);}
+async function removeStrategy(id,name){
+  if(!confirm('Remove #'+id+' "'+name+'" from the library? The raw source will be lost.'))return;
+  await fetch('/strategy/'+id,{method:'DELETE'}).catch(()=>{});refresh();
+}
+refresh();setInterval(refresh,30000);
+</script>
+</body>
+</html>
