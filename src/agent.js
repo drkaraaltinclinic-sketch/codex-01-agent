@@ -183,8 +183,8 @@ app.get('/codex/:id', (req, res) => {
   if (!s) return res.status(404).json({ error: 'not found' });
   res.json(pub(s, true));
 });
-app.post('/strategy', (req, res) => {
-  const { name, platform, source, notes, tags } = req.body || {};
+// Shared ingestion body — used by POST /strategy and the GET trigger below.
+function ingestStrategy({ name, platform, source, notes, tags }, res) {
   if (!source || String(source).trim().length < 20) return res.status(400).json({ error: 'source required (min 20 chars)' });
   if (String(source).length > MAX_SOURCE_CHARS) return res.status(400).json({ error: `source too large (max ${MAX_SOURCE_CHARS} chars)` });
   state.seq++;
@@ -201,7 +201,23 @@ app.post('/strategy', (req, res) => {
   emit('SYS', 'codex.ingested', { id: s.id, name: s.name, platform: s.platform, chars: s.source.length });
   distill(s); // async — card fills in when ready
   res.json(pub(s));
+}
+
+// GET trigger for environments that cannot POST (e.g. the Sultan's Review fetch
+// channel). Source arrives URL-encoded (optionally base64 via enc=b64); tags
+// comma-separated. Same validation, same distillation, same archive.
+app.get('/strategy/trigger', (req, res) => {
+  const q = req.query || {};
+  let source = String(q.source || '');
+  if (q.enc === 'b64') {
+    try { source = Buffer.from(source, 'base64').toString('utf8'); }
+    catch (e) { return res.status(400).json({ error: 'bad base64 source' }); }
+  }
+  const tags = q.tags ? String(q.tags).split(',').map(t => t.trim()).filter(Boolean) : [];
+  ingestStrategy({ name: q.name, platform: q.platform, source, notes: q.notes, tags }, res);
 });
+
+app.post('/strategy', (req, res) => ingestStrategy(req.body || {}, res));
 app.post('/strategy/:id/redistill', (req, res) => {
   const s = state.strategies.find(x => x.id === parseInt(req.params.id));
   if (!s) return res.status(404).json({ error: 'not found' });
